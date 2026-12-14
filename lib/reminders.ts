@@ -1,12 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { money, shortDate } from "@/lib/finance";
 import type { FinanceData } from "@/lib/types";
 import { getServerEnv } from "@/lib/server-env";
 import { sendWebPush, type StoredPushSubscription } from "@/lib/web-push";
 
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] || character);
-}
+const reminderText = "Você tem lembretes pendentes. Abra o StableAI para conferir.";
 
 export function dueReminders(data: FinanceData) {
   const limit = new Date();
@@ -17,8 +14,8 @@ export function dueReminders(data: FinanceData) {
     return !Number.isNaN(date.getTime()) && date <= limit;
   };
   return [
-    ...data.boletos.filter((item) => item.status !== "PAID" && isSoon(item.dueDate)).map((item) => ({ id: `bill-${item.id}`, title: item.description, detail: `Boleto vence ${shortDate(item.dueDate)}`, amount: money(item.amountCents, item.currency) })),
-    ...data.sharedExpenses.filter((item) => item.status !== "PAID" && isSoon(item.dueDate)).map((item) => ({ id: `share-${item.id}`, title: `Cobrar ${item.person}`, detail: `Lembrete para ${shortDate(item.dueDate)}`, amount: money(item.amountCents, item.currency) })),
+    ...data.boletos.filter(item => item.status !== "PAID" && isSoon(item.dueDate)),
+    ...data.sharedExpenses.filter(item => item.status !== "PAID" && isSoon(item.dueDate)),
   ];
 }
 
@@ -35,11 +32,11 @@ export async function sendReminderEmail(admin: SupabaseClient, userId: string, d
   const { data: authData } = await admin.auth.admin.getUserById(userId);
   const email = authData.user?.email;
   if (!email) return false;
-  const items = reminders.map((item) => `<li><strong>${escapeHtml(item.title)}</strong><br>${escapeHtml(item.detail)}: ${escapeHtml(item.amount)}</li>`).join("");
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ from, to: [email], subject: "Seus lembretes do StableAI", html: `<h1>Seus próximos compromissos</h1><ul>${items}</ul><p>Abra o StableAI para revisar os detalhes.</p>` }),
+    redirect: "error",
+    body: JSON.stringify({ from, to: [email], subject: "Seus lembretes do StableAI", text: reminderText }),
   });
   if (!response.ok) throw new Error("Falha ao enviar lembrete por e-mail.");
   await admin.from("audit_events").insert({ user_id: userId, action: "notification.email", target_type: "daily_reminder", target_id: targetId, metadata: { count: reminders.length } });
@@ -66,17 +63,13 @@ export async function sendReminderPush(admin: SupabaseClient, userId: string, da
     .eq("user_id", userId);
   if (error) throw new Error(error.message);
 
-  const first = reminders[0];
-  const body = reminders.length === 1
-    ? `${first.detail}: ${first.amount}`
-    : `${first.detail}: ${first.amount} e mais ${reminders.length - 1}.`;
   let delivered = 0;
 
   for (const subscription of (subscriptions ?? []) as StoredPushSubscription[]) {
     try {
       const response = await sendWebPush(subscription, {
-        title: first.title,
-        body,
+        title: "StableAI",
+        body: reminderText,
         url: "/?view=more",
         tag: targetId,
       });

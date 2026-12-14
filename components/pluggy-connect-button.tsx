@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import dynamic from "next/dynamic";
+import { bankingProducts } from "@/lib/banking-products";
 import { Bank, SpinnerGap } from "@phosphor-icons/react";
 
 const PluggyConnect = dynamic(
@@ -32,6 +33,7 @@ export function PluggyConnectButton({ accessToken, onStatus }: { accessToken?: s
 
   return <div className="pluggy-button-wrap"><PluggyConnect
     connectToken={connectToken}
+    products={[...bankingProducts]}
     includeSandbox={process.env.NODE_ENV !== "production"}
     allowFullscreen
     forceOauthInBrowser
@@ -43,6 +45,8 @@ export function PluggyConnectButton({ accessToken, onStatus }: { accessToken?: s
       if (!response.ok) {
         const result = await response.json() as { error?: string };
         onStatus(result.error || "A conexão foi feita, mas a sincronização precisa ser repetida.");
+        setConnectToken("");
+        window.setTimeout(() => window.location.reload(), 3000);
         return;
       }
       onStatus("Sincronização concluída. Atualizando o aplicativo.");

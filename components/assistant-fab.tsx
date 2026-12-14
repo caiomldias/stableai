@@ -14,6 +14,7 @@ export function AssistantFab({ data, accessToken }: { data: FinanceData; accessT
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
+  const [consent, setConsent] = useState(false);
 
   async function ask(event: FormEvent) {
     event.preventDefault();
@@ -23,7 +24,7 @@ export function AssistantFab({ data, accessToken }: { data: FinanceData; accessT
     const selected = totalsByCurrency(data.transactions).find((item) => item.currency === currency)!;
     const monthlyMargin = Math.max(0, Math.round((selected.incomeCents - selected.expenseCents) / 6));
 
-    if (accessToken) {
+    if (accessToken && consent) {
       try {
         const response = await fetch("/api/assistant", {
           method: "POST",
@@ -34,8 +35,9 @@ export function AssistantFab({ data, accessToken }: { data: FinanceData; accessT
               incomeCents: selected.incomeCents,
               expenseCents: selected.expenseCents,
               monthlyMarginCents: monthlyMargin,
-              goals: data.goals.map((item) => ({ name: item.name, priceCents: item.priceCents, contributionCents: item.contributionCents })),
+              goals: data.goals.map((item) => ({ priceCents: item.priceCents, contributionCents: item.contributionCents })),
             },
+            consent: true,
           }),
         });
         const result = await response.json() as { error?: string; answer?: string };
@@ -67,6 +69,7 @@ export function AssistantFab({ data, accessToken }: { data: FinanceData; accessT
         <form onSubmit={ask}>
           <label className="sr-only" htmlFor="floating-assistant-question">{t("assistant.placeholder")}</label>
           <textarea id="floating-assistant-question" className="textarea" placeholder={t("assistant.placeholder")} value={question} onChange={(event) => setQuestion(event.target.value)} required />
+          {accessToken && <label className="assistant-consent"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> Enviar somente valores agregados e esta pergunta à IA externa.</label>}
           <button className="button primary" type="submit" disabled={busy}>{busy ? t("assistant.busy") : t("assistant.send")}<PaperPlaneTilt size={18} /></button>
         </form>
       </div>

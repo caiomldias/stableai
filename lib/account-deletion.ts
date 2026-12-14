@@ -13,7 +13,7 @@ export async function deleteAccountData(
   if (connectionError) throw new Error(connectionError.message);
 
   for (const connection of connections ?? []) {
-    await disconnectPluggyItem(connection.pluggy_item_id as string);
+    await disconnectPluggyItem(connection.pluggy_item_id as string, userId);
   }
 
   const { error: auditError } = await admin.from("audit_events").insert({

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import type { Session } from "@supabase/supabase-js";
 import { useRouter } from "next/navigation";
@@ -61,30 +61,22 @@ export function FinanceApp({
   const { language, flag, selectLanguage, t } = useLocale();
   const router = useRouter();
   const [view, setViewState] = useState<AppView>(getInitialView);
-  const [data, setData] = useState<FinanceData>(() => {
-    if (!demo || typeof window === "undefined") return demo ? demoData : emptyFinanceData;
-    const saved = window.localStorage.getItem("stable-ia-demo");
-    if (!saved) return demoData;
-    try {
-      const parsed = JSON.parse(saved) as Partial<FinanceData>;
-      return {
-        ...demoData,
-        ...parsed,
-        budgets: parsed.budgets ?? demoData.budgets,
-        transactions: (parsed.transactions ?? demoData.transactions).map((transaction) => ({
-          ...transaction,
-          source: transaction.source ?? "PLUGGY",
-        })),
-      };
-    }
-    catch { window.localStorage.removeItem("stable-ia-demo"); return demoData; }
-  });
+  const [moreInitialTab, setMoreInitialTab] = useState<"connections" | undefined>(undefined);
+  const [data, setData] = useState<FinanceData>(() => structuredClone(demo ? demoData : emptyFinanceData));
+  const latest = useRef(data);
+  const revision = useRef<string | null>(null);
+  const writes = useRef(Promise.resolve());
+  const [unavailable, setUnavailable] = useState(false);
+  useEffect(() => {
+    // Remove legacy guest data left on shared devices; demo changes now live only in memory.
+    try { window.localStorage.removeItem("stable-ia-demo"); } catch { /* Storage may be unavailable. */ }
+  }, []);
   const [loading, setLoading] = useState(Boolean(session));
   const [notice, setNotice] = useState<{ message: string; tone: NoticeTone } | null>(null);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
-  const accessToken = session?.access_token;
+  const accessToken = demo ? undefined : session?.access_token;
   const showNotice = useCallback((message: string, tone: NoticeTone = "info") => {
     setNotice({ message, tone });
   }, []);
@@ -96,7 +88,7 @@ export function FinanceApp({
   }, [notice]);
 
   const name = useMemo(() => {
-    if (demo) return "Caio";
+    if (demo) return "Convidado";
     return session?.user.user_metadata?.full_name || session?.user.user_metadata?.name || session?.user.email?.split("@")[0] || "Olá";
   }, [demo, session]);
   const avatarUrl = demo ? undefined : (session?.user.user_metadata?.avatar_url || session?.user.user_metadata?.picture) as string | undefined;
@@ -116,6 +108,7 @@ export function FinanceApp({
   }, [data]);
 
   const setView = useCallback((next: AppView) => {
+    if (next !== "more") setMoreInitialTab(undefined);
     setViewState(next);
     const url = new URL(window.location.href);
     if (next === "home") url.searchParams.delete("view");
@@ -124,30 +117,53 @@ export function FinanceApp({
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
+  const openBankConnections = useCallback(() => {
+    if (demo) {
+      showNotice("Conectar bancos está disponível apenas para contas reais.", "info");
+      return;
+    }
+    setMoreInitialTab("connections");
+    setView("more");
+  }, [demo, setView, showNotice]);
+
   useEffect(() => {
-    if (!session || !accessToken) return;
-    fetch("/api/finance", { headers: { Authorization: `Bearer ${accessToken}` } })
+    if (demo || !session || !accessToken) return;
+    const controller = new AbortController();
+    writes.current.then(() => fetch("/api/finance", { cache: "no-store", signal: controller.signal, headers: { Authorization: `Bearer ${accessToken}` } }))
       .then(async (response) => {
         if (!response.ok) throw new Error(((await response.json()) as { error?: string }).error || "Não foi possível carregar os dados.");
-        return response.json() as Promise<FinanceData>;
+        const next = await response.json() as FinanceData;
+        const version = response.headers.get("X-Finance-Revision");
+        if (!version) throw new Error("Versão ausente");
+        if (controller.signal.aborted) return;
+        revision.current = version;
+        latest.current = next;
+        setData(next);
       })
-      .then(setData)
-      .catch((error: Error) => showNotice(error.message, "error"))
-      .finally(() => setLoading(false));
-  }, [session, accessToken, showNotice]);
+      .catch(() => { if (!controller.signal.aborted) setUnavailable(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [demo, session, accessToken]);
 
   const updateData = useCallback((updater: (current: FinanceData) => FinanceData) => {
-    setData((current) => {
-      const next = updater(current);
-      if (demo) window.localStorage.setItem("stable-ia-demo", JSON.stringify(next));
-      if (!demo && accessToken) {
-        fetch("/api/finance", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-          body: JSON.stringify(next),
-        }).catch(() => showNotice("A alteração ficou no aparelho e será reenviada quando houver conexão.", "error"));
-      }
-      return next;
+    const next = updater(latest.current);
+    latest.current = next;
+    setData(next);
+    if (demo || !accessToken) return;
+    writes.current = writes.current.then(async () => {
+      if (!revision.current) throw new Error("Versão ausente");
+      const response = await fetch("/api/finance", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}`, "X-Finance-Revision": revision.current },
+        body: JSON.stringify(next),
+      });
+      if (response.status === 401) setUnavailable(true);
+      const version = response.headers.get("X-Finance-Revision");
+      if (!response.ok || !version) throw new Error("Falha ao salvar");
+      revision.current = version;
+    }).catch(() => {
+      revision.current = null;
+      showNotice("Alteração não confirmada. Copie suas edições e recarregue o aplicativo antes de tentar novamente.", "error");
     });
   }, [accessToken, demo, showNotice]);
 
@@ -172,10 +188,16 @@ export function FinanceApp({
 
   const activeLabel = t(navigation.find((item) => item.id === view)?.labelKey ?? "nav.home");
 
+  if (unavailable) return <main className="auth-panel">
+    <p role="alert">Não foi possível validar a sessão ou carregar seus dados com segurança.</p>
+    <button className="button primary" onClick={() => window.location.reload()}>Tentar novamente</button>
+    <button className="button ghost" onClick={signOut}>Sair</button>
+  </main>;
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand-lockup"><span className="brand-mark"><Image src="/stableai-genie.png" alt="" width={46} height={46} priority unoptimized /></span><strong>StableAI</strong></div>
+        <div className="brand-lockup"><span className="brand-mark brand-mark-logo"><Image className="brand-logo" src="/stableai-logo-board.png" alt="" width={46} height={46} priority unoptimized /></span><strong>StableAI</strong></div>
         <nav aria-label="Principal">
           {navigation.map((item) => <button key={item.id} type="button" className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><item.icon size={22} weight={view === item.id ? "fill" : "regular"} /><span>{t(item.labelKey)}</span></button>)}
         </nav>
@@ -203,11 +225,11 @@ export function FinanceApp({
 
         {loading ? <LoadingSkeleton /> : (
           <div className="view-content">
-            {view === "home" && <DashboardView data={data} setView={setView} demo={demo} onNotice={showNotice} />}
+            {view === "home" && <DashboardView data={data} setView={setView} demo={demo} name={name} onConnectBank={openBankConnections} />}
             {view === "expenses" && <ExpensesView data={data} updateData={updateData} onNotice={showNotice} />}
             {view === "plan" && <PlanningView data={data} updateData={updateData} accessToken={accessToken} onNotice={showNotice} />}
             {view === "investments" && <InvestmentsView data={data} />}
-            {view === "more" && <MoreView data={data} updateData={updateData} accessToken={accessToken} demo={demo} onSignOut={signOut} onAccountDeleted={finishAccountDeletion} onNotice={showNotice} />}
+            {view === "more" && <MoreView data={data} updateData={updateData} accessToken={accessToken} demo={demo} initialTab={moreInitialTab} onSignOut={signOut} onAccountDeleted={finishAccountDeletion} onNotice={showNotice} />}
           </div>
         )}
       </main>

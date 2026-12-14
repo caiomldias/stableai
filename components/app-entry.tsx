@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { AuthScreen } from "@/components/auth-screen";
 import { FinanceApp } from "@/components/finance-app";
+import { MfaGate } from "@/components/mfa-gate";
 import { LocaleProvider } from "@/components/locale-provider";
 import { getSupabaseBrowser, isSupabaseConfigured } from "@/lib/supabase-browser";
 
@@ -27,6 +28,10 @@ export function AppEntry() {
   return <LocaleProvider>
     {!session && !demo
       ? <AuthScreen onDemo={() => { window.scrollTo(0, 0); setDemo(true); }} />
-      : <FinanceApp session={session} demo={demo} onExitDemo={() => setDemo(false)} />}
+      : session
+        ? <MfaGate key={session.user.id} session={session}>
+            <FinanceApp session={session} demo={false} onExitDemo={() => setDemo(false)} />
+          </MfaGate>
+        : <FinanceApp session={null} demo onExitDemo={() => setDemo(false)} />}
   </LocaleProvider>;
 }

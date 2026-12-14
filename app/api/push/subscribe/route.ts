@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getServerEnv } from "@/lib/server-env";
 import { requireUser } from "@/lib/supabase-server";
-import { sendWebPush } from "@/lib/web-push";
+import { isPushEndpoint, sendWebPush } from "@/lib/web-push";
+import { isRateLimited } from "@/lib/rate-limit";
 
 const subscriptionSchema = z.object({
-  endpoint: z.string().url().max(2048).refine((value) => value.startsWith("https://"), "Endpoint inválido."),
+  endpoint: z.string().url().max(2048).refine(isPushEndpoint, "Endpoint inválido."),
   keys: z.object({
     p256dh: z.string().min(1).max(256),
     auth: z.string().min(1).max(128),
@@ -28,6 +29,7 @@ export async function POST(request: NextRequest) {
   try {
     const { user, admin, error } = await requireUser(request);
     if (!user || !admin) return NextResponse.json({ error }, { status: 401 });
+    if (isRateLimited(`push-subscribe:${user.id}`, 10)) return NextResponse.json({ error: "Muitas requisições, tente em instantes." }, { status: 429 });
     const parsed = subscriptionSchema.safeParse(await request.json());
 
     if (!parsed.success) {
@@ -79,9 +81,8 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ ok: true, testSent });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Não foi possível ativar notificações.";
-    return NextResponse.json({ error: message }, { status: message === "Não autorizado." ? 401 : 500 });
+  } catch {
+    return NextResponse.json({ error: "Não foi possível ativar notificações." }, { status: 500 });
   }
 }
 
@@ -89,6 +90,7 @@ export async function DELETE(request: NextRequest) {
   try {
     const { user, admin, error: authError } = await requireUser(request);
     if (!user || !admin) return NextResponse.json({ error: authError }, { status: 401 });
+    if (isRateLimited(`push-unsubscribe:${user.id}`, 30)) return NextResponse.json({ error: "Muitas requisições, tente em instantes." }, { status: 429 });
     const parsed = z.object({ endpoint: z.string().url().max(2048) }).parse(await request.json());
     const { error } = await admin
       .from("push_subscriptions")
@@ -98,8 +100,7 @@ export async function DELETE(request: NextRequest) {
 
     if (error) throw new Error(error.message);
     return NextResponse.json({ ok: true });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Não foi possível desativar notificações.";
-    return NextResponse.json({ error: message }, { status: message === "Não autorizado." ? 401 : 400 });
+  } catch {
+    return NextResponse.json({ error: "Não foi possível desativar notificações." }, { status: 400 });
   }
 }

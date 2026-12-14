@@ -45,14 +45,21 @@ async function hmac(key: Uint8Array, value: Uint8Array) {
   return new Uint8Array(await crypto.subtle.sign("HMAC", cryptoKey, value.slice().buffer as ArrayBuffer));
 }
 
-function validatePushEndpoint(endpoint: string) {
-  const url = new URL(endpoint);
+const pushHosts = new Set(["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"]);
 
-  if (url.protocol !== "https:" || url.username || url.password || endpoint.length > 2048) {
+export function isPushEndpoint(endpoint: string) {
+  if (endpoint.length > 2048 || !URL.canParse(endpoint)) return false;
+  const url = new URL(endpoint);
+  return url.protocol === "https:" && !url.username && !url.password && !url.port && !url.hash &&
+    (pushHosts.has(url.hostname) || url.hostname.endsWith(".notify.windows.com"));
+}
+
+function validatePushEndpoint(endpoint: string) {
+  if (!isPushEndpoint(endpoint)) {
     throw new Error("Endpoint de push inválido.");
   }
 
-  return url;
+  return new URL(endpoint);
 }
 
 async function createVapidAuthorization(endpoint: URL) {

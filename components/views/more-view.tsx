@@ -41,15 +41,16 @@ const tabs = [
   { id: "settings" as const, label: "Ajustes", icon: UserCircle },
 ];
 
-export function MoreView({ data, updateData, accessToken, demo, onSignOut, onAccountDeleted, onNotice }: { data: FinanceData; updateData: (updater: (current: FinanceData) => FinanceData) => void; accessToken?: string; demo: boolean; onSignOut: () => void; onAccountDeleted: () => void; onNotice: (message: string, tone?: NoticeTone) => void }) {
+export function MoreView({ data, updateData, accessToken, demo, initialTab, onSignOut, onAccountDeleted, onNotice }: { data: FinanceData; updateData: (updater: (current: FinanceData) => FinanceData) => void; accessToken?: string; demo: boolean; initialTab?: "connections"; onSignOut: () => void; onAccountDeleted: () => void; onNotice: (message: string, tone?: NoticeTone) => void }) {
   const { t } = useLocale();
-  const [tab, setTab] = useState<Tab>("bills");
+  const [tab, setTab] = useState<Tab>(initialTab ?? "bills");
   const [billOpen, setBillOpen] = useState(false);
   const [disconnect, setDisconnect] = useState<Connection | null>(null);
 
   async function disconnectInstitution(deleteData: boolean) {
     if (!disconnect) return;
-    if (!demo && accessToken && disconnect.itemId) {
+    if (!demo) {
+      if (!accessToken || !disconnect.itemId) return onNotice("Entre novamente para desconectar.", "error");
       const response = await fetch("/api/pluggy/connection", {
         method: "DELETE",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
@@ -57,6 +58,8 @@ export function MoreView({ data, updateData, accessToken, demo, onSignOut, onAcc
       });
       const result = await response.json() as { error?: string };
       if (!response.ok) { onNotice(result.error || "Não foi possível desconectar.", "error"); return; }
+      window.location.reload();
+      return;
     }
     const accountIds = data.accounts.filter((item) => item.institution === disconnect.institution).map((item) => item.id);
     updateData((current) => ({

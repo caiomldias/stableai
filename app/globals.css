@@ -1,10 +1,10 @@
 :root {
-  --navy-950: #071827;
-  --navy-900: #0a1e2f;
-  --navy-850: #0d2538;
-  --navy-800: #123149;
-  --navy-700: #24465c;
-  --baby-500: #7cccf4;
+  --navy-950: #030b13;
+  --navy-900: #06101c;
+  --navy-850: #0a1725;
+  --navy-800: #102339;
+  --navy-700: #223950;
+  --baby-500: #55baff;
   --baby-300: #b9e4fa;
   --white-cold: #f4f9fc;
   --text-muted: #a8c0cf;
@@ -12,10 +12,10 @@
   --danger: #ef8c92;
   --warning: #f1c77c;
   --font-brand: var(--font-archivo), system-ui, sans-serif;
-  --rule-width: 2px;
-  --radius-card: 0px;
-  --radius-input: 0px;
-  --radius-control: 0px;
+  --rule-width: 1px;
+  --radius-card: 18px;
+  --radius-input: 12px;
+  --radius-control: 999px;
   --shadow: none;
   --safe-bottom: max(18px, env(safe-area-inset-bottom));
   --safe-top: max(18px, env(safe-area-inset-top));
@@ -100,8 +100,8 @@ a { color: inherit; text-decoration: none; }
 
 .button:hover { background: var(--navy-800); border-color: var(--baby-500); }
 .button:active { transform: scale(.98); }
-.button.primary { background: var(--baby-500); border-color: var(--baby-500); color: var(--navy-950); }
-.button.primary:hover { background: var(--baby-300); }
+.button.primary { background: linear-gradient(180deg, #298cff, #0863e8); border-color: #58a9ff; color: #fff; box-shadow: 0 6px 24px #006dff18; }
+.button.primary:hover { background: #0863d5; }
 .button.ghost { background: transparent; }
 .button.danger { background: rgba(239, 140, 146, .12); border-color: rgba(239, 140, 146, .45); color: #ffd7da; }
 .button.small { min-height: 38px; padding-inline: 14px; font-size: .88rem; }
@@ -183,6 +183,16 @@ a { color: inherit; text-decoration: none; }
 .brand-lockup { display: flex; align-items: center; gap: 12px; font-size: 1.12rem; }
 .brand-mark { width: 46px; height: 46px; display: grid; place-items: center; color: var(--navy-950); background: var(--baby-500); border-radius: var(--radius-control); }
 .brand-mark img { width: 100%; height: 100%; object-fit: contain; }
+.brand-mark-logo {
+  background-color: var(--baby-500);
+  background-image: url('/stableai-logo-board.png');
+  background-position: 0 0;
+  background-repeat: no-repeat;
+  background-size: 500% 400%;
+  background-blend-mode: multiply;
+  overflow: hidden;
+}
+.brand-mark-logo .brand-logo { display: none; }
 .auth-intro h1 { max-width: 680px; margin: 0 0 20px; font-size: clamp(2.8rem, 6vw, 5.9rem); line-height: .96; letter-spacing: -.065em; }
 .auth-intro p { max-width: 560px; margin: 0; color: var(--baby-300); font-size: clamp(1rem, 1.7vw, 1.32rem); line-height: 1.55; }
 .trust-note { display: flex; align-items: center; gap: 10px; color: var(--text-muted); font-size: .92rem; }
@@ -606,6 +616,7 @@ a { color: inherit; text-decoration: none; }
 .account-card > strong { display: block; margin-top: 24px; font: 700 1.25rem var(--font-geist-mono); }
 .account-card > p { margin: 6px 0 0; color: var(--text-muted); font-size: .84rem; }
 .empty-account { display: grid; align-content: center; gap: 4px; color: var(--text-muted); }
+.empty-account .button { margin-top: 10px; justify-self: start; }
 .chart-panel { min-height: 360px; overflow: hidden; }
 .chart-area { height: 285px; padding: 8px 8px 12px; }
 .donut-layout { min-height: 300px; display: grid; grid-template-columns: minmax(160px, .85fr) minmax(140px, 1fr); align-items: center; gap: 4px; padding: 8px 20px 18px; }
@@ -739,9 +750,7 @@ a { color: inherit; text-decoration: none; }
   .period-total { display: none; }
 }
 
-/* StableAI brand application
-   Structural surfaces are intentionally square and flat. Pills remain reserved
-   for status badges and circular controls so the hierarchy stays legible. */
+/* Shared surfaces follow the rounded navy/cobalt reference. */
 .sidebar,
 .topbar,
 .modal-header,
@@ -771,7 +780,7 @@ a { color: inherit; text-decoration: none; }
 .welcome-block,
 .account-card,
 .charge-box {
-  border-radius: 0;
+  border-radius: var(--radius-card);
   box-shadow: none;
 }
 
@@ -804,7 +813,7 @@ a { color: inherit; text-decoration: none; }
 .original-data,
 .disconnect-options > button,
 .install-guide {
-  border-radius: 0;
+  border-radius: var(--radius-input);
 }
 
 .button,
@@ -838,12 +847,12 @@ a { color: inherit; text-decoration: none; }
 .row-icon,
 .goal-visual,
 .assistant-symbol {
-  border-radius: 0;
+  border-radius: var(--radius-input);
   border: var(--rule-width) solid var(--navy-700);
 }
 
 .assistant-card {
-  border-radius: 0;
+  border-radius: var(--radius-card);
 }
 
 @media (max-width: 700px) {

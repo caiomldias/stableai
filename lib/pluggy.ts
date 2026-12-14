@@ -1,10 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { classifyTransaction, normalizeDescription } from "@/lib/finance";
-import { loadFinanceState, saveFinanceState } from "@/lib/server-finance";
+import { encodeFinanceData, isFinanceData, loadFinanceSnapshot } from "@/lib/server-finance";
+import { z } from "zod";
 import { getServerEnv } from "@/lib/server-env";
-import type { Account, Boleto, Connection, Investment, RecurringPayment, Transaction } from "@/lib/types";
+import { bankingProducts } from "@/lib/banking-products";
+import type { Account, Boleto, Connection, FinanceData, Investment, RecurringPayment, Transaction } from "@/lib/types";
 
 const PLUGGY_API = "https://api.pluggy.ai";
+function pluggyFetch(path: string, init: RequestInit) {
+  return fetch(PLUGGY_API + path, { ...init, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15_000) });
+}
 let apiKeyCache: { value: string; expiresAt: number } | null = null;
 
 type JsonRecord = Record<string, unknown>;
@@ -12,14 +17,13 @@ type JsonRecord = Record<string, unknown>;
 const record = (value: unknown): JsonRecord => value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : {};
 const text = (value: unknown, fallback = "") => typeof value === "string" ? value : fallback;
 const number = (value: unknown, fallback = 0) => typeof value === "number" && Number.isFinite(value) ? value : fallback;
-const array = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 
 export async function getPluggyApiKey() {
   if (apiKeyCache && apiKeyCache.expiresAt > Date.now() + 60_000) return apiKeyCache.value;
   const clientId = getServerEnv("PLUGGY_CLIENT_ID");
   const clientSecret = getServerEnv("PLUGGY_CLIENT_SECRET");
   if (!clientId || !clientSecret) throw new Error("Credenciais da Pluggy não configuradas no servidor.");
-  const response = await fetch(`${PLUGGY_API}/auth`, {
+  const response = await pluggyFetch("/auth", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ clientId, clientSecret }),
@@ -33,25 +37,38 @@ export async function getPluggyApiKey() {
 
 export async function createConnectToken(userId: string) {
   const apiKey = await getPluggyApiKey();
-  const response = await fetch(`${PLUGGY_API}/connect_token`, {
+  const response = await pluggyFetch("/connect_token", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-API-KEY": apiKey },
     body: JSON.stringify({
       options: {
         clientUserId: userId,
         avoidDuplicates: true,
+        products: bankingProducts,
       },
     }),
     cache: "no-store",
   });
   const result = await response.json() as JsonRecord;
-  if (!response.ok) throw new Error(text(result.message, "Não foi possível criar o token de conexão."));
-  return result;
+  const connectToken = text(result.accessToken, text(result.connectToken));
+  if (!response.ok || !connectToken) throw new Error("Não foi possível criar o token de conexão.");
+  return { accessToken: connectToken };
 }
 
-export async function deletePluggyItem(itemId: string) {
+async function ownedItem(itemId: string, userId: string, apiKey: string) {
+  z.string().uuid().parse(itemId);
+  const response = await pluggyFetch("/items/" + itemId, { headers: { "X-API-KEY": apiKey } });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("Falha ao consultar a conexão.");
+  const item = record(await response.json());
+  if (!userId || item.id !== itemId || item.clientUserId !== userId) throw new Error("Item não pertence a este usuário.");
+  return item;
+}
+
+export async function deletePluggyItem(itemId: string, userId: string) {
   const apiKey = await getPluggyApiKey();
-  const response = await fetch(`${PLUGGY_API}/items/${encodeURIComponent(itemId)}`, {
+  if (!await ownedItem(itemId, userId, apiKey)) return;
+  const response = await pluggyFetch("/items/" + itemId, {
     method: "DELETE",
     headers: { "X-API-KEY": apiKey },
     cache: "no-store",
@@ -63,7 +80,7 @@ export async function deletePluggyItem(itemId: string) {
 }
 
 async function pluggyGet(path: string, apiKey: string) {
-  const response = await fetch(`${PLUGGY_API}${path}`, { headers: { "X-API-KEY": apiKey }, cache: "no-store" });
+  const response = await pluggyFetch(path, { headers: { "X-API-KEY": apiKey } });
   const result = await response.json() as JsonRecord;
   if (!response.ok) throw new Error(text(result.message, `Falha ao consultar ${path}.`));
   return result;
@@ -71,16 +88,31 @@ async function pluggyGet(path: string, apiKey: string) {
 
 async function listAll(path: string, apiKey: string, maxPages = 20): Promise<JsonRecord[]> {
   const output: JsonRecord[] = [];
-  let next: string | null = path;
-  let page = 0;
-  while (next && page < maxPages) {
+  const original = new URL(path, PLUGGY_API);
+  const scope = original.pathname === "/v2/transactions" ? "accountId" : "itemId";
+  const owner = original.searchParams.get(scope);
+  const ids = new Set<string>();
+  let next = path;
+  for (let page = 0; page < maxPages; page++) {
     const response: JsonRecord = await pluggyGet(next, apiKey);
-    output.push(...array(response.results).map(record));
-    const rawNext = text(response.next);
-    next = rawNext ? (rawNext.startsWith("/") ? rawNext : `${new URL(path, PLUGGY_API).pathname}${rawNext.startsWith("?") ? rawNext : `?${rawNext}`}`) : null;
-    page += 1;
+    if (!Array.isArray(response.results)) throw new Error("Resposta incompleta.");
+    for (const raw of response.results) {
+      const entry = record(raw);
+      const id = text(entry.id);
+      if (!id || ids.has(id) || !owner || entry[scope] !== owner) throw new Error("Registro bancário inconsistente.");
+      ids.add(id);
+      output.push(entry);
+    }
+    if (original.pathname === "/accounts" && response.next == null) return output;
+    if (response.next === null) return output;
+    const query = text(response.next);
+    const params = new URLSearchParams(query);
+    if (!query.startsWith("?") || params.getAll(scope).length !== 1 || params.get(scope) !== owner || !params.get("after")) {
+      throw new Error("Paginação bancária inválida.");
+    }
+    next = original.pathname + query;
   }
-  return output;
+  throw new Error("Sincronização incompleta.");
 }
 
 function institutionName(item: JsonRecord) {
@@ -181,15 +213,32 @@ function detectRecurring(transactions: Transaction[]): RecurringPayment[] {
 
 export async function syncPluggyItem(admin: SupabaseClient, userId: string, itemId: string) {
   const apiKey = await getPluggyApiKey();
-  const item = await pluggyGet(`/items/${encodeURIComponent(itemId)}`, apiKey);
-  if (text(item.clientUserId) !== userId) throw new Error("Item não pertence a este usuário.");
+  const item = await ownedItem(itemId, userId, apiKey);
+  if (!item) throw new Error("Item não encontrado.");
+  let { state, revision } = await loadFinanceSnapshot(admin, userId);
+  let previous = await connectionFor(admin, userId, itemId);
   const institution = institutionName(item);
+  if (!previous) {
+    // Record consent before downloading. A failed first import must still be revocable.
+    if (!await ownedItem(itemId, userId, apiKey)) throw new Error("Item removido.");
+    const id = crypto.randomUUID();
+    state.connections.push({ id, itemId, institution, status: "SYNCING", products: [] });
+    const { error } = await admin.rpc("stableai_commit_connection", {
+      p_user_id: userId, p_revision: revision, p_payload: await encodeFinanceData(state, userId),
+      p_connection_id: id, p_item_id: itemId, p_action: "pluggy.register", p_accounts: [], p_investments: [],
+    });
+    if (error) throw error;
+    ({ state, revision } = await loadFinanceSnapshot(admin, userId));
+    previous = await connectionFor(admin, userId, itemId);
+    if (previous?.id !== id) throw new Error("Conexão alterada.");
+  }
+  if (item.status !== "UPDATED" || item.executionStatus === "PARTIAL_SUCCESS") throw new Error("Importação incompleta.");
   const rawAccounts = await listAll(`/accounts?itemId=${encodeURIComponent(itemId)}`, apiKey);
   const accounts = rawAccounts.map((entry) => mapAccount(entry, institution));
   const sixMonthsAgo = new Date(); sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
   const rawTransactionsByAccount = await Promise.all(accounts.map(async (account) => ({
     account,
-    items: await listAll(`/transactions?accountId=${encodeURIComponent(account.id)}&from=${sixMonthsAgo.toISOString().slice(0, 10)}`, apiKey),
+    items: await listAll(`/v2/transactions?accountId=${encodeURIComponent(account.id)}&dateFrom=${sixMonthsAgo.toISOString().slice(0, 10)}`, apiKey),
   })));
   const transactions: Transaction[] = [];
   const boletos: Boleto[] = [];
@@ -199,42 +248,88 @@ export async function syncPluggyItem(admin: SupabaseClient, userId: string, item
     const boleto = boletoFromTransaction(entry, transaction);
     if (boleto) boletos.push(boleto);
   }));
-  const rawInvestments = await listAll(`/investments?itemId=${encodeURIComponent(itemId)}`, apiKey).catch(() => []);
+  const rawInvestments = await listAll(`/v2/investments?itemId=${encodeURIComponent(itemId)}`, apiKey);
   const investments = rawInvestments.map((entry) => mapInvestment(entry, institution));
   const products = [...new Set([accounts.length ? "Contas" : "", transactions.length ? "Transações" : "", accounts.some((entry) => entry.type === "CREDIT") ? "Cartões" : "", investments.length ? "Investimentos" : ""].filter(Boolean))];
   const now = new Date().toISOString();
 
-  const { data: connectionRow, error: connectionError } = await admin.from("institution_connections").upsert({ user_id: userId, pluggy_item_id: itemId, institution, status: "CONNECTED", products, last_sync_at: now }, { onConflict: "user_id,pluggy_item_id" }).select("id").single();
-  if (connectionError) throw connectionError;
-
-  if (accounts.length) {
-    const { error } = await admin.from("accounts").upsert(accounts.map((account) => ({ user_id: userId, connection_id: connectionRow.id, pluggy_account_id: account.id, institution: account.institution, name: account.name, type: account.type, currency: account.currency, balance_cents: account.balanceCents, updated_at: now })), { onConflict: "user_id,pluggy_account_id" });
-    if (error) throw error;
+  const id = previous.id;
+  const accountIds = accounts.map(a => a.id);
+  const investmentIds = investments.map(i => i.id);
+  const edits = new Map(state.transactions.filter(t => t.source === "PLUGGY").map(t => [t.id, t]));
+  for (const t of transactions) {
+    const old = edits.get(t.id);
+    if (!old) continue;
+    if (old.category !== old.originalCategory) t.category = old.category;
+    t.note = old.note;
+    t.tags = old.tags;
   }
-  const { data: accountRows } = await admin.from("accounts").select("id,pluggy_account_id").eq("user_id", userId);
-  const accountUuid = new Map((accountRows ?? []).map((entry) => [entry.pluggy_account_id as string, entry.id as string]));
-  if (transactions.length) {
-    const { error } = await admin.from("transactions").upsert(transactions.map((transaction) => ({ user_id: userId, account_id: accountUuid.get(transaction.accountId), pluggy_transaction_id: transaction.id, description: transaction.description, merchant: transaction.merchant, amount_cents: transaction.amountCents, currency: transaction.currency, transaction_date: transaction.date, flow: transaction.flow, kind: transaction.kind, original_category: transaction.originalCategory, updated_at: now })), { onConflict: "user_id,pluggy_transaction_id" });
-    if (error) throw error;
-  }
-  if (investments.length) {
-    const { error } = await admin.from("investments").upsert(investments.map((investment) => ({ user_id: userId, connection_id: connectionRow.id, pluggy_investment_id: investment.id, institution: investment.institution, name: investment.name, type: investment.type, currency: investment.currency, balance_cents: investment.balanceCents, original_cents: investment.amountOriginalCents, profit_cents: investment.profitCents, updated_at: now })), { onConflict: "user_id,pluggy_investment_id" });
-    if (error) throw error;
-  }
-
-  const state = await loadFinanceState(admin, userId);
-  const previousAccountIds = new Set(state.accounts.filter((entry) => entry.institution === institution).map((entry) => entry.id));
-  const previousTransactionIds = new Set(state.transactions.filter((entry) => previousAccountIds.has(entry.accountId)).map((entry) => entry.id));
-  state.accounts = [...state.accounts.filter((entry) => entry.institution !== institution), ...accounts];
-  state.transactions = mergePluggyTransactions(state.transactions, previousAccountIds, transactions);
-  state.investments = [...state.investments.filter((entry) => entry.institution !== institution), ...investments];
-  state.boletos = [...state.boletos.filter((entry) => entry.source !== "PLUGGY" || !previousTransactionIds.has(entry.id.replace(/^boleto-/, ""))), ...boletos];
-  state.recurring = detectRecurring(state.transactions);
-  const connection: Connection = { id: connectionRow.id as string, itemId, institution, status: "CONNECTED", lastSyncAt: now, products };
-  state.connections = [...state.connections.filter((entry) => entry.itemId !== itemId), connection];
-  await saveFinanceState(admin, userId, state);
-  await admin.from("audit_events").insert({ user_id: userId, action: "pluggy.sync", target_type: "institution_connection", target_id: connection.id, metadata: { accounts: accounts.length, transactions: transactions.length, investments: investments.length } });
+  const next = removeConnection(state, {
+    id, account_ids: [...previous.account_ids, ...accountIds],
+    investment_ids: [...previous.investment_ids, ...investmentIds],
+  }, true);
+  next.accounts.push(...accounts);
+  next.transactions.push(...transactions);
+  next.investments.push(...investments);
+  next.boletos.push(...boletos);
+  next.recurring = recurringAfterChange(next.transactions, state.recurring);
+  const connection: Connection = { id, itemId, institution, status: "CONNECTED", lastSyncAt: now, products };
+  next.connections.push(connection);
+  if (!isFinanceData(next)) throw new Error("Dados importados fora do formato esperado.");
+  const { error } = await admin.rpc("stableai_commit_connection", {
+    p_user_id: userId, p_revision: revision, p_payload: await encodeFinanceData(next, userId),
+    p_connection_id: id, p_item_id: itemId, p_action: "pluggy.sync",
+    p_accounts: accountIds, p_investments: investmentIds,
+  });
+  if (error) throw error;
   return { institution, counts: { accounts: accounts.length, transactions: transactions.length, investments: investments.length, boletos: boletos.length } };
+}
+
+type ConnectionIndex = { id: string; account_ids: string[]; investment_ids: string[] };
+
+async function connectionFor(admin: SupabaseClient, userId: string, itemId: string) {
+  const { data, error } = await admin.from("institution_connections")
+    .select("id,account_ids,investment_ids").eq("user_id", userId).eq("pluggy_item_id", itemId).maybeSingle();
+  if (error) throw error;
+  return data as ConnectionIndex | null;
+}
+
+function recurringAfterChange(transactions: Transaction[], previous: RecurringPayment[]) {
+  const confirmed = new Set(previous.filter(r => r.confirmed).map(r => r.id));
+  return detectRecurring(transactions).map(r => ({ ...r, confirmed: confirmed.has(r.id) }));
+}
+
+export function removeConnection(state: FinanceData, index: ConnectionIndex, deleteData: boolean): FinanceData {
+  const connections = state.connections.filter(c => c.id !== index.id);
+  if (!deleteData) return { ...state, connections };
+  const accounts = new Set(index.account_ids);
+  const investments = new Set(index.investment_ids);
+  const removedBills = new Set(state.transactions
+    .filter(t => t.source === "PLUGGY" && accounts.has(t.accountId)).map(t => "boleto-" + t.id));
+  const transactions = mergePluggyTransactions(state.transactions, accounts, []);
+  return {
+    ...state, connections, transactions,
+    accounts: state.accounts.filter(a => !accounts.has(a.id)),
+    investments: state.investments.filter(i => !investments.has(i.id)),
+    boletos: state.boletos.filter(b => b.source === "MANUAL" || !removedBills.has(b.id)),
+    recurring: recurringAfterChange(transactions, state.recurring),
+  };
+}
+
+export async function disconnectInstitution(admin: SupabaseClient, userId: string, itemId: string, deleteData: boolean) {
+  const { state, revision } = await loadFinanceSnapshot(admin, userId);
+  const connection = await connectionFor(admin, userId, itemId);
+  if (!connection) return false;
+  const payload = await encodeFinanceData(removeConnection(state, connection, deleteData), userId);
+  await deletePluggyItem(itemId, userId);
+  const { error } = await admin.rpc("stableai_commit_connection", {
+    p_user_id: userId, p_revision: revision, p_payload: payload,
+    p_connection_id: connection.id, p_item_id: itemId,
+    p_action: deleteData ? "pluggy.disconnect_and_delete" : "pluggy.disconnect_keep_history",
+    p_accounts: [], p_investments: [],
+  });
+  if (error) throw error;
+  return true;
 }
 
 export function mergePluggyTransactions(

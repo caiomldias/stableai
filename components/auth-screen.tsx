@@ -9,6 +9,10 @@ import {
   GoogleLogo,
   LockKey,
   ShieldCheck,
+  ArrowLeft,
+  ArrowRight,
+  ChartBar,
+  Lightning,
 } from "@phosphor-icons/react";
 import { getSupabaseBrowser, isSupabaseConfigured } from "@/lib/supabase-browser";
 import { useLocale } from "@/components/locale-provider";
@@ -18,6 +22,7 @@ type Mode = "email" | "phone";
 export function AuthScreen({ onDemo }: { onDemo: () => void }) {
   const { language, selectLanguage, t } = useLocale();
   const [mode, setMode] = useState<Mode>("email");
+  const [welcome, setWelcome] = useState(true);
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -80,11 +85,28 @@ export function AuthScreen({ onDemo }: { onDemo: () => void }) {
     setMessage(error?.message ?? "Celular confirmado.");
   }
 
+  const english = language === "en-US";
+  if (welcome) return <main className="onboarding">
+    <div className="onboarding-art"><Image src="/stableai-horse-hero.png" alt={english ? "StableAI blue horse" : "Cavalo azul da StableAI"} width={1254} height={1254} priority unoptimized /></div>
+    <section className="onboarding-content" aria-label={english ? "Welcome" : "Boas-vindas"}>
+      <h1>Stable<span>AI</span></h1>
+      <p className="onboarding-tagline">{english ? "Your intelligent financial companion." : "Seu assistente financeiro com inteligência."}</p>
+      <ul className="onboarding-benefits">
+        <li><span><Lightning size={23} weight="fill" /></span>{english ? "Organize your finances" : "Organize suas finanças"}</li>
+        <li><span><ChartBar size={23} weight="fill" /></span>{english ? "Understand your spending" : "Entenda seus gastos"}</li>
+        <li><span><LockKey size={23} weight="fill" /></span>{english ? "Plan your next goals" : "Planeje seus próximos objetivos"}</li>
+      </ul>
+      <button className="button primary full" onClick={() => { setIsSignUp(true); setWelcome(false); }} type="button">{english ? "Get started" : "Começar agora"}<ArrowRight size={20} /></button>
+      <button className="onboarding-link" onClick={() => { setIsSignUp(false); setWelcome(false); }} type="button">{english ? "I already have an account" : "Já tenho uma conta"}</button>
+      <button className="onboarding-link muted" onClick={onDemo} type="button">{english ? "Try as a guest" : "Testar como convidado"}</button>
+    </section>
+  </main>;
+
   return (
     <main className="auth-page">
       <section className="auth-intro" aria-label="Apresentação">
         <div className="brand-lockup">
-          <span className="brand-mark"><Image src="/stableai-genie.png" alt="" width={46} height={46} priority unoptimized /></span>
+          <span className="brand-mark brand-mark-logo"><Image className="brand-logo" src="/stableai-logo-board.png" alt="" width={46} height={46} priority unoptimized /></span>
           <strong>StableAI</strong>
         </div>
         <div>
@@ -95,6 +117,7 @@ export function AuthScreen({ onDemo }: { onDemo: () => void }) {
       </section>
 
       <section className="auth-panel" aria-label="Acesso">
+        <button className="inline-action auth-back" type="button" onClick={() => setWelcome(true)}><ArrowLeft size={18} />{english ? "Back" : "Voltar"}</button>
         <div className="auth-panel-header">
           <span className="eyebrow">{t("auth.eyebrow")}</span>
           <h2>{isSignUp ? t("auth.signup") : t("auth.welcome")}</h2>

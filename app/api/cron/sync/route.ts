@@ -13,15 +13,15 @@ export async function GET(request: NextRequest) {
   if (!secret || !timingSafeMatch(request.headers.get("authorization"), `Bearer ${secret}`)) return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
   const admin = getSupabaseAdmin();
   if (!admin) return NextResponse.json({ error: "Banco não configurado" }, { status: 503 });
-  const { data: connections, error } = await admin.from("institution_connections").select("user_id,pluggy_item_id").eq("status", "CONNECTED");
+  const { data: connections, error } = await admin.from("institution_connections").select("user_id,pluggy_item_id").in("status", ["CONNECTED", "SYNCING"]);
   if (error) return NextResponse.json({ error: "Não foi possível listar conexões" }, { status: 500 });
   const results = [];
   for (const connection of connections ?? []) {
     try {
       const result = await syncPluggyItem(admin, connection.user_id as string, connection.pluggy_item_id as string);
       results.push({ itemId: connection.pluggy_item_id, ok: true, ...result.counts });
-    } catch (cause) {
-      results.push({ itemId: connection.pluggy_item_id, ok: false, error: cause instanceof Error ? cause.message : "Falha" });
+    } catch {
+      results.push({ itemId: connection.pluggy_item_id, ok: false, error: "Falha na sincronização" });
     }
   }
   const { data: pushUsers } = await admin.from("push_subscriptions").select("user_id");

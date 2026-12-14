@@ -18,8 +18,9 @@ export async function GET(request: Request) {
       getAll: () => cookieStore.getAll(),
       setAll: (items) => {
         items.forEach(({ name, value, options }) => {
-          cookieStore.set(name, value, options);
-          response.cookies.set(name, value, options);
+          const safeOptions = { ...options, sameSite: options?.sameSite ?? "lax", secure: url.protocol === "https:" };
+          cookieStore.set(name, value, safeOptions);
+          response.cookies.set(name, value, safeOptions);
         });
       },
     },

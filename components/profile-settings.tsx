@@ -68,7 +68,7 @@ export function ProfileSettings({ session, open, onClose, onNotice }: { session:
         if (error) throw error;
         avatarUrl = `${client.storage.from("avatars").getPublicUrl(path).data.publicUrl}?v=${Date.now()}`;
       }
-      const { error } = await client.auth.updateUser({ data: { ...session.user.user_metadata, full_name: name.trim(), avatar_url: avatarUrl } });
+      const { error } = await client.auth.updateUser({ data: { full_name: name.trim(), avatar_url: avatarUrl } });
       if (error) throw error;
       onNotice("Perfil atualizado com sucesso.", "success");
       resetAndClose();

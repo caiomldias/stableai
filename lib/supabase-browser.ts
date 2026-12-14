@@ -7,7 +7,9 @@ export function getSupabaseBrowser(): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return null;
-  browserClient ??= createBrowserClient(url, key);
+  browserClient ??= createBrowserClient(url, key, {
+    cookieOptions: { sameSite: "lax", secure: typeof window !== "undefined" && window.location.protocol === "https:" },
+  });
   return browserClient;
 }
 

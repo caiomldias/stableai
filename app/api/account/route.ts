@@ -8,9 +8,9 @@ export async function DELETE(request: NextRequest) {
 
   try {
     return NextResponse.json({ ok: true, ...(await deleteAccountData(admin, user.id)) });
-  } catch (cause) {
+  } catch {
     return NextResponse.json(
-      { error: cause instanceof Error ? cause.message : "Não foi possível excluir sua conta." },
+      { error: "Não foi possível excluir sua conta." },
       { status: 500 },
     );
   }

@@ -123,8 +123,10 @@ export async function POST(request: NextRequest) {
     const priceRaw = meta(html, "product:price:amount") || html.match(/["']price["']\s*:\s*["']?([\d.,]+)/i)?.[1] || "";
     const currency = (meta(html, "product:price:currency") || html.match(/["']priceCurrency["']\s*:\s*["']([A-Z]{3})/i)?.[1] || "BRL").toUpperCase();
     const price = Number(priceRaw.replace(/\.(?=\d{3}(?:\D|$))/g, "").replace(",", ".")) || undefined;
-    return NextResponse.json({ title: title || new URL(finalUrl).hostname, image: image ? new URL(image, finalUrl).toString() : undefined, price, currency: currency === "USD" ? "USD" : "BRL" });
-  } catch (cause) {
-    return NextResponse.json({ error: cause instanceof Error ? cause.message : "Preencha as informações manualmente." }, { status: 422 });
+    const imageUrl = image ? new URL(image, finalUrl) : null;
+    const safeImage = imageUrl && ["http:", "https:"].includes(imageUrl.protocol) ? imageUrl.toString() : undefined;
+    return NextResponse.json({ title: title || new URL(finalUrl).hostname, image: safeImage, price, currency: currency === "USD" ? "USD" : "BRL" });
+  } catch {
+    return NextResponse.json({ error: "Não foi possível ler esse link. Preencha as informações manualmente." }, { status: 422 });
   }
 }

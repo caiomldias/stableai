@@ -3,6 +3,8 @@ import { isRateLimited } from "@/lib/rate-limit";
 import { timingSafeMatch } from "@/lib/timing-safe";
 import { isPrivateIp } from "@/app/api/metadata/route";
 import { decryptSensitiveText, encryptSensitiveText } from "@/lib/field-encryption";
+import { emptyFinanceData } from "@/lib/empty-data";
+import { isFinanceData } from "@/lib/server-finance";
 
 describe("utilitários de segurança", () => {
   it("limita por janela fixa e libera uma nova janela", () => {
@@ -31,5 +33,14 @@ describe("utilitários de segurança", () => {
     expect(encrypted).not.toContain("34191.79001");
     await expect(decryptSensitiveText(encrypted)).resolves.toBe("34191.79001 01043.510047");
     process.env.BOLETO_ENCRYPTION_KEY = "";
+  });
+
+  it("rejeita campos financeiros fora da whitelist", () => {
+    expect(isFinanceData({ ...structuredClone(emptyFinanceData), role: "admin" })).toBe(false);
+    expect(isFinanceData({
+      ...structuredClone(emptyFinanceData),
+      accounts: [{ id: "conta", institution: "Banco", name: "Conta", type: "BANK", balanceCents: 0, currency: "BRL", color: "#fff", role: "admin" }],
+    })).toBe(false);
+    expect(isFinanceData(structuredClone(emptyFinanceData))).toBe(true);
   });
 });

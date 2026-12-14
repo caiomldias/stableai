@@ -116,15 +116,16 @@ function FinancialAssistant({ data, accessToken, onNotice }: { data: FinanceData
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
+  const [consent, setConsent] = useState(false);
   const totals = totalsByCurrency(data.transactions).find((item) => item.currency === "BRL")!;
   const monthlyMargin = Math.max(0, Math.round((totals.incomeCents - totals.expenseCents) / 6));
 
   async function ask(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
-    if (accessToken) {
+    if (accessToken && consent) {
       try {
-        const response = await fetch("/api/assistant", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ question, summary: { incomeCents: totals.incomeCents, expenseCents: totals.expenseCents, monthlyMarginCents: monthlyMargin, goals: data.goals.map((item) => ({ name: item.name, priceCents: item.priceCents, contributionCents: item.contributionCents })) } }) });
+        const response = await fetch("/api/assistant", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ question, consent: true, summary: { incomeCents: totals.incomeCents, expenseCents: totals.expenseCents, monthlyMarginCents: monthlyMargin, goals: data.goals.map((item) => ({ priceCents: item.priceCents, contributionCents: item.contributionCents })) } }) });
         const result = await response.json() as { error?: string; answer?: string };
         if (!response.ok) throw new Error(result.error);
         if (!result.answer) throw new Error("Resposta vazia.");
@@ -138,7 +139,7 @@ function FinancialAssistant({ data, accessToken, onNotice }: { data: FinanceData
     setBusy(false);
   }
 
-  return <section className="assistant-layout"><article className="assistant-intro"><span className="assistant-symbol"><Sparkle size={27} weight="fill" /></span><h3>Uma resposta baseada no seu cenário</h3><p>O modo matemático funciona no aparelho. Quando a IA estiver configurada, somente valores agregados e sua pergunta serão enviados.</p><ul><li><Check size={17} /> Sem CPF ou linha digitável</li><li><Check size={17} /> Sem credenciais bancárias</li><li><Check size={17} /> Sem recomendação de investimento</li></ul></article><article className="assistant-chat"><div className="assistant-example"><Robot size={22} /><p>Experimente perguntar: “Quanto posso guardar por mês sem apertar meu orçamento?”</p></div>{answer && <div className="assistant-answer" role="status"><Sparkle size={19} /><p>{answer}</p></div>}<form onSubmit={ask}><label className="sr-only" htmlFor="assistant-question">Pergunta financeira</label><textarea id="assistant-question" className="textarea" placeholder="Escreva sua pergunta" value={question} onChange={(event) => setQuestion(event.target.value)} required /><button className="button primary" type="submit" disabled={busy}>{busy ? "Analisando" : "Perguntar"}<PaperPlaneTilt size={18} /></button></form></article></section>;
+  return <section className="assistant-layout"><article className="assistant-intro"><span className="assistant-symbol"><Sparkle size={27} weight="fill" /></span><h3>Uma resposta baseada no seu cenário</h3><p>O modo matemático funciona no aparelho. Quando a IA estiver configurada, somente valores agregados e sua pergunta serão enviados.</p><ul><li><Check size={17} /> Sem CPF ou linha digitável</li><li><Check size={17} /> Sem credenciais bancárias</li><li><Check size={17} /> Sem recomendação de investimento</li></ul></article><article className="assistant-chat"><div className="assistant-example"><Robot size={22} /><p>Experimente perguntar: “Quanto posso guardar por mês sem apertar meu orçamento?”</p></div>{answer && <div className="assistant-answer" role="status"><Sparkle size={19} /><p>{answer}</p></div>}<form onSubmit={ask}><label className="sr-only" htmlFor="assistant-question">Pergunta financeira</label><textarea id="assistant-question" className="textarea" placeholder="Escreva sua pergunta" value={question} onChange={(event) => setQuestion(event.target.value)} required />{accessToken && <label className="assistant-consent"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> Enviar somente valores agregados e esta pergunta à IA externa.</label>}<button className="button primary" type="submit" disabled={busy}>{busy ? "Analisando" : "Perguntar"}<PaperPlaneTilt size={18} /></button></form></article></section>;
 }
 
 function VaultForm({ open, onClose, onSubmit }: { open: boolean; onClose: () => void; onSubmit: (vault: Vault) => void }) {

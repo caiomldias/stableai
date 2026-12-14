@@ -72,7 +72,7 @@ Abra [http://localhost:3000](http://localhost:3000). Sem Supabase configurado, e
 
 ## Contas reais
 
-1. Crie um projeto no [Supabase](https://supabase.com/) e execute [`supabase/migrations/001_initial.sql`](supabase/migrations/001_initial.sql) no SQL Editor.
+1. Siga o [guia de segurança bancária](SEGURANCA-BANCARIA.md). Execute as [migrações](supabase/migrations) pendentes de 001 a 005 em ordem. Habilite cadastro e verificação TOTP no Supabase.
 2. Ative E-mail, Telefone, Google e Facebook em Authentication e cadastre a URL de callback `${NEXT_PUBLIC_APP_URL}/auth/callback`.
 3. Preencha `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
 4. Preencha no servidor `SUPABASE_SERVICE_ROLE_KEY`, `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET`, `PLUGGY_WEBHOOK_SECRET`, `CRON_SECRET` e `BOLETO_ENCRYPTION_KEY`.
@@ -83,7 +83,7 @@ Use o Sandbox Pluggy durante o desenvolvimento. Nunca coloque `SUPABASE_SERVICE_
 ## Segurança e CSP
 
 - Autenticação e autorização: as rotas exigem token Supabase, validam `user.id` e isolam os registros; RLS protege caminhos que acessam o banco diretamente.
-- Linhas digitáveis são cifradas antes de persistir no estado financeiro; a chave fica somente no servidor.
+- Novas gravações de `finance_state.payload` usam AES-256-GCM com contexto por usuário. A chave fica somente no servidor. Consulte o guia sobre a migração dos dados anteriores.
 - O metadata fetch bloqueia destinos privados, redirects indevidos, respostas grandes e tempos excessivos.
 - A sincronização Pluggy confirma que `clientUserId` do item pertence ao usuário antes de gravar dados.
 
@@ -106,7 +106,7 @@ npm run test
 npm run build
 ```
 
-O workflow [`ci.yml`](.github/workflows/ci.yml) executa typecheck, lint e Vitest em todo push e pull request.
+O workflow [`ci.yml`](.github/workflows/ci.yml) inclui auditoria de dependências, typecheck, lint, Vitest e build em push, pull request e semanalmente.
 
 ## Limitações conhecidas
 

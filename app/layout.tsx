@@ -4,6 +4,7 @@ import { Archivo, Geist_Mono } from "next/font/google";
 import { Theme } from "@radix-ui/themes";
 import "@radix-ui/themes/styles.css";
 import "./globals.css";
+import "./design-reference.css";
 import { ServiceWorkerRegistration } from "@/components/service-worker-registration";
 
 const archivo = Archivo({
@@ -34,7 +35,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#071827",
+  themeColor: "#030b13",
   colorScheme: "dark",
   width: "device-width",
   initialScale: 1,
@@ -46,7 +47,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   return (
     <html lang="pt-BR" className={`${archivo.variable} ${geistMono.variable}`} data-theme="dark">
       <body>
-        <Theme appearance="dark" accentColor="blue" grayColor="slate" radius="none" scaling="100%">
+        <Theme appearance="dark" accentColor="blue" grayColor="slate" radius="large" scaling="100%">
           {children}
         </Theme>
         <ServiceWorkerRegistration />

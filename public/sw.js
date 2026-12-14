@@ -1,5 +1,5 @@
-const CACHE = "stable-ia-v2";
-const SHELL = ["/", "/offline", "/manifest.webmanifest", "/icon-192.png"];
+const CACHE = "stable-ia-public-v3";
+const SHELL = ["/offline", "/manifest.webmanifest", "/icon-192.png", "/stableai-logo-board.png", "/stableai-horse-hero.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
@@ -8,23 +8,31 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key)))),
+    caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith("stable-ia-") && key !== CACHE).map((key) => caches.delete(key)))),
   );
   self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET" || new URL(event.request.url).pathname.startsWith("/api/")) return;
+  const url = new URL(event.request.url);
+  if (event.request.method !== "GET" || url.origin !== self.location.origin || event.request.headers.has("authorization")) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) return;
+  if (event.request.mode === "navigate") {
+    event.respondWith(fetch(event.request).catch(async () => (await caches.match("/offline")) || Response.error()));
+    return;
+  }
+  const publicAsset = !url.search && (SHELL.includes(url.pathname) || url.pathname.startsWith("/_next/static/"));
+  if (!publicAsset) return;
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        if (response.ok && response.type === "basic") {
+        if (response.ok && response.type === "basic" && !/no-store|private/i.test(response.headers.get("cache-control") || "")) {
           const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+          event.waitUntil(caches.open(CACHE).then((cache) => cache.put(event.request, copy)));
         }
         return response;
       })
-      .catch(async () => (await caches.match(event.request)) || (await caches.match("/offline"))),
+      .catch(async () => (await caches.match(event.request)) || Response.error()),
   );
 });
 
@@ -49,7 +57,11 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || "/", self.location.origin).href;
+  let target = self.location.origin + "/";
+  try {
+    const candidate = new URL(event.notification.data?.url || "/", self.location.origin);
+    if (candidate.origin === self.location.origin) target = candidate.href;
+  } catch { /* Invalid notifications open the app home. */ }
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clients) => {
       const client = clients.find((item) => item.url === target);
