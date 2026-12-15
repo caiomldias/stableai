@@ -1,4 +1,4 @@
-const CACHE = "stable-ia-public-v3";
+const CACHE = "stable-ia-public-v4";
 const SHELL = ["/offline", "/manifest.webmanifest", "/icon-192.png", "/stableai-logo-board.png", "/stableai-horse-hero.png"];
 
 self.addEventListener("install", (event) => {

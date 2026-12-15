@@ -76,7 +76,8 @@ Abra [http://localhost:3000](http://localhost:3000). Sem Supabase configurado, e
 2. Ative E-mail, Telefone, Google e Facebook em Authentication e cadastre a URL de callback `${NEXT_PUBLIC_APP_URL}/auth/callback`.
 3. Preencha `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
 4. Preencha no servidor `SUPABASE_SERVICE_ROLE_KEY`, `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET`, `PLUGGY_WEBHOOK_SECRET`, `CRON_SECRET` e `BOLETO_ENCRYPTION_KEY`.
-5. Opcionalmente configure `OPENAI_API_KEY`/`OPENAI_MODEL` para o instrutor, e `RESEND_API_KEY`/`NOTIFICATION_FROM_EMAIL` para lembretes por e-mail.
+5. Recomendado: gere em Pluggy Dashboard > Applications > Configure > Webhooks o segredo de assinatura e salve-o como `PLUGGY_WEBHOOK_SIGNING_SECRET`. Com ele, o webhook só aceita eventos com `X-Pluggy-Signature` válida.
+6. Opcionalmente configure `OPENAI_API_KEY`/`OPENAI_MODEL` para o instrutor, e `RESEND_API_KEY`/`NOTIFICATION_FROM_EMAIL` para lembretes por e-mail.
 
 Use o Sandbox Pluggy durante o desenvolvimento. Nunca coloque `SUPABASE_SERVICE_ROLE_KEY`, `PLUGGY_CLIENT_SECRET`, `CRON_SECRET`, `BOLETO_ENCRYPTION_KEY` ou `OPENAI_API_KEY` em variáveis `NEXT_PUBLIC_`. Segredos enviados por chat ou copiados para outro local devem ser rotacionados antes de produção.
 
